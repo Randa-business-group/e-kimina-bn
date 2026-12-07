@@ -83,6 +83,8 @@ enum NotificationType {
   NEW_GROUP_MEMBER
   /// Invited by email but must still complete registration (stored for when they log in)
   GROUP_INVITATION_PENDING
+  /// Contribution due reminder (scheduled)
+  CONTRIBUTION_DUE_REMINDER
 }
 
 enum NotificationAudience {
@@ -343,6 +345,7 @@ model LoanConfig {
 
   allowExceedContribution Boolean @default(false)
   maxLoanMultiplier       Decimal? @db.Decimal(5, 2)
+  exceedContributionAmount Decimal? @db.Decimal(10, 2)
 
   allowPartialPayments    Boolean  @default(true)
 

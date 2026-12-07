@@ -77,6 +77,27 @@ export class GroupsController {
     });
   }
 
+  @Get('audit-logs')
+  @ApiOperation({
+    summary:
+      'Audit logs for groups where the user is active GROUP_ADMIN (filter by groupId optional)',
+  })
+  @ApiOkResponse({ description: 'Audit log rows' })
+  listAuditLogs(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('groupId') groupId?: string,
+    @Query('limit') limitStr?: string,
+  ) {
+    const limit =
+      limitStr != null && limitStr !== ''
+        ? Number.parseInt(limitStr, 10)
+        : undefined;
+    return this.groupsService.listAuditLogsForGroupAdmin(user.id, {
+      groupId: groupId || undefined,
+      limit: Number.isFinite(limit) ? limit : undefined,
+    });
+  }
+
   @Get('removal-notifications')
   @ApiOperation({
     summary: 'List removal or suspension notices for the current user (groups only)',

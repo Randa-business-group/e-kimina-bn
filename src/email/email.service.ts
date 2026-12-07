@@ -12,6 +12,7 @@ import { renderPaymentDepositConfirmedEmail } from './templates/payment-deposit-
 import { renderPaymentDepositRejectedEmail } from './templates/payment-deposit-rejected.template.js';
 import { renderManualDepositAuditGroupAdminEmail } from './templates/payment-manual-audit-superadmin.template.js';
 import { renderManualDepositPendingGroupAdminEmail } from './templates/payment-manual-pending-superadmin.template.js';
+import { renderContributionDueReminderEmail } from './templates/contribution-due-reminder.template.js';
 
 @Injectable()
 export class EmailService {
@@ -26,11 +27,7 @@ export class EmailService {
       port: config.smtp.port,
       secure: config.smtp.secure,
       auth: config.smtp.auth,
-      family: 4, // 👈 Force IPv4
-      tls: {
-        rejectUnauthorized: false,
-      },
-    } as any); // 👈 bypass TypeScript strict typing
+    });
 
     if (config.smtp.host.trim()) {
       void this.verifyConnection();
@@ -214,6 +211,26 @@ export class EmailService {
     await this.sendEmail({
       to: toEmail,
       subject: `Payment not accepted — ${args.groupName} (${config.appName})`,
+      html,
+    });
+  }
+
+  async sendContributionDueReminderEmail(
+    toEmail: string,
+    args: {
+      memberName: string;
+      groupName: string;
+      amount: string;
+      currency: string;
+      dueDateIso: string;
+      daysUntilDue: number;
+    },
+  ): Promise<void> {
+    const config = getEmailConfig();
+    const html = renderContributionDueReminderEmail(args);
+    await this.sendEmail({
+      to: toEmail,
+      subject: `Contribution due in ${args.daysUntilDue} day${args.daysUntilDue === 1 ? '' : 's'} — ${args.groupName} (${config.appName})`,
       html,
     });
   }

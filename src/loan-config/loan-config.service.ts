@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -66,10 +67,22 @@ export class LoanConfigService {
     dto: UpsertLoanConfigDto,
   ) {
     await this.groupsService.assertUserCanAccessLoanConfig(userId, groupId);
+    if (
+      dto.allowExceedContribution &&
+      (dto.exceedContributionAmount == null || dto.exceedContributionAmount < 0.01)
+    ) {
+      throw new BadRequestException(
+        'When exceed contribution is enabled, exceedContributionAmount is required and must be greater than 0.',
+      );
+    }
 
     const maxLoan =
       dto.maxLoanMultiplier != null
         ? new Prisma.Decimal(dto.maxLoanMultiplier)
+        : null;
+    const exceedAmount =
+      dto.exceedContributionAmount != null
+        ? new Prisma.Decimal(dto.exceedContributionAmount)
         : null;
     const penalty =
       dto.penaltyRate != null ? new Prisma.Decimal(dto.penaltyRate) : null;
@@ -82,6 +95,7 @@ export class LoanConfigService {
         repaymentPeriodDays: dto.repaymentPeriodDays,
         allowExceedContribution: dto.allowExceedContribution,
         maxLoanMultiplier: maxLoan,
+        exceedContributionAmount: exceedAmount,
         allowPartialPayments: dto.allowPartialPayments,
         penaltyRate: penalty,
         gracePeriodDays: dto.gracePeriodDays,
@@ -91,6 +105,7 @@ export class LoanConfigService {
         repaymentPeriodDays: dto.repaymentPeriodDays,
         allowExceedContribution: dto.allowExceedContribution,
         maxLoanMultiplier: maxLoan,
+        exceedContributionAmount: exceedAmount,
         allowPartialPayments: dto.allowPartialPayments,
         penaltyRate: penalty,
         gracePeriodDays: dto.gracePeriodDays,
@@ -107,6 +122,7 @@ export class LoanConfigService {
     repaymentPeriodDays: number;
     allowExceedContribution: boolean;
     maxLoanMultiplier: Prisma.Decimal | null;
+    exceedContributionAmount: Prisma.Decimal | null;
     allowPartialPayments: boolean;
     penaltyRate: Prisma.Decimal | null;
     gracePeriodDays: number;
@@ -123,6 +139,10 @@ export class LoanConfigService {
         config.maxLoanMultiplier == null
           ? null
           : decimalToNumber(config.maxLoanMultiplier),
+      exceedContributionAmount:
+        config.exceedContributionAmount == null
+          ? null
+          : decimalToNumber(config.exceedContributionAmount),
       allowPartialPayments: config.allowPartialPayments,
       penaltyRate:
         config.penaltyRate == null ? null : decimalToNumber(config.penaltyRate),

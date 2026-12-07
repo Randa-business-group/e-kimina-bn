@@ -19,6 +19,13 @@ export class LoanConfigResponseDto {
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'Optional cap as × contribution' })
   maxLoanMultiplier!: number | null;
 
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Fixed amount added to contribution when exceed mode is enabled',
+  })
+  exceedContributionAmount!: number | null;
+
   @ApiProperty()
   allowPartialPayments!: boolean;
 

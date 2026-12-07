@@ -1047,17 +1047,15 @@ export class GroupFinanceService {
     const totalContributed = paid._sum.amount ? decN(paid._sum.amount) : 0;
 
     const allowExceed = loanConfig.allowExceedContribution;
-    const mult = loanConfig.maxLoanMultiplier;
+    const exceedAmount = decN(loanConfig.exceedContributionAmount ?? new Prisma.Decimal(0));
     const interestRate = decN(loanConfig.interestRate);
     const repaymentPeriodDays = loanConfig.repaymentPeriodDays;
 
     let maxAmount: number;
     if (!allowExceed) {
       maxAmount = totalContributed;
-    } else if (mult != null) {
-      maxAmount = totalContributed * decN(mult);
     } else {
-      maxAmount = 999_999_999.99;
+      maxAmount = totalContributed + Math.max(0, exceedAmount);
     }
 
     maxAmount = roundMoney(maxAmount);

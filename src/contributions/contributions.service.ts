@@ -19,7 +19,7 @@ function decimalToNumber(value: Prisma.Decimal): number {
   return value.toNumber();
 }
 
-const userSelect = {
+const userSelect = { 
   id: true,
   fullName: true,
   email: true,
@@ -131,11 +131,7 @@ export class ContributionsService {
     return this.toResponse(row);
   }
 
-  async create(
-    actorId: string,
-    groupId: string,
-    dto: CreateContributionDto,
-  ) {
+  async create(actorId: string, groupId: string, dto: CreateContributionDto) {
     await this.groupsService.assertUserCanAccessContributionConfig(
       actorId,
       groupId,
@@ -161,8 +157,7 @@ export class ContributionsService {
     }
 
     const status = dto.status ?? ContributionStatus.PENDING;
-    const paidAt =
-      status === ContributionStatus.PAID ? new Date() : null;
+    const paidAt = status === ContributionStatus.PAID ? new Date() : null;
 
     const created = await this.prisma.contribution.create({
       data: {

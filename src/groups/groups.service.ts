@@ -49,6 +49,26 @@ export type GroupListFilter = {
   legacyPublicOnly?: boolean;
 };
 
+export type GroupAuditLogRow = {
+  id: string;
+  groupId: string;
+  groupName: string;
+  action:
+    | 'LOAN_APPROVED_BY_ADMIN'
+    | 'LOAN_APPROVED_BY_TREASURER'
+    | 'LOAN_REJECTED'
+    | 'MANUAL_PAYMENT_CONFIRMED'
+    | 'MANUAL_PAYMENT_REJECTED';
+  actorUserId: string | null;
+  actorName: string;
+  targetUserId: string;
+  targetName: string;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  at: string;
+};
+
 @Injectable()
 export class GroupsService {
   private readonly logger = new Logger(GroupsService.name);
@@ -90,7 +110,9 @@ export class GroupsService {
   }
 
   /** Removes pending user created for a failed member invite email (cascades memberships + invitation). */
-  private async rollbackPendingMemberInvite(pendingUserId: string): Promise<void> {
+  private async rollbackPendingMemberInvite(
+    pendingUserId: string,
+  ): Promise<void> {
     await this.prisma.user.delete({ where: { id: pendingUserId } });
   }
 
@@ -375,6 +397,150 @@ export class GroupsService {
     );
   }
 
+  async listAuditLogsForGroupAdmin(
+    userId: string,
+    q: { groupId?: string; limit?: number },
+  ): Promise<GroupAuditLogRow[]> {
+    const adminRows = await this.prisma.userGroup.findMany({
+      where: {
+        userId,
+        membershipStatus: GroupMembershipStatus.ACTIVE,
+        role: { name: RoleName.GROUP_ADMIN },
+      },
+      select: { groupId: true },
+    });
+    const adminGroupIds = [...new Set(adminRows.map((r) => r.groupId))];
+    if (adminGroupIds.length === 0) {
+      throw new ForbiddenException(
+        'Only group admins can access audit logs.',
+      );
+    }
+
+    const groupIds = q.groupId
+      ? adminGroupIds.includes(q.groupId)
+        ? [q.groupId]
+        : []
+      : adminGroupIds;
+    if (groupIds.length === 0) {
+      throw new ForbiddenException(
+        'You can only access audit logs for groups where you are an active group admin.',
+      );
+    }
+
+    const limit = Math.min(Math.max(q.limit ?? 100, 1), 300);
+
+    const [loanRows, manualRows] = await Promise.all([
+      this.prisma.loanApplication.findMany({
+        where: {
+          groupId: { in: groupIds },
+          OR: [
+            { groupAdminApprovedAt: { not: null } },
+            { treasurerApprovedAt: { not: null } },
+            { rejectedAt: { not: null } },
+          ],
+        },
+        include: {
+          group: { select: { id: true, name: true } },
+          user: { select: { id: true, fullName: true } },
+          groupAdminApprovedBy: { select: { id: true, fullName: true } },
+          treasurerApprovedBy: { select: { id: true, fullName: true } },
+          rejectedBy: { select: { id: true, fullName: true } },
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+      }),
+      this.prisma.depositRecord.findMany({
+        where: {
+          groupId: { in: groupIds },
+          paymentMethod: 'MANUAL_TRANSFER',
+          reviewedAt: { not: null },
+          status: { in: ['CONFIRMED', 'REJECTED'] },
+        },
+        include: {
+          group: { select: { id: true, name: true } },
+          user: { select: { id: true, fullName: true } },
+          reviewedBy: { select: { id: true, fullName: true } },
+        },
+        orderBy: { reviewedAt: 'desc' },
+        take: limit,
+      }),
+    ]);
+
+    const loanLogs: GroupAuditLogRow[] = [];
+    for (const row of loanRows) {
+      if (row.groupAdminApprovedAt) {
+        loanLogs.push({
+          id: `${row.id}:ga`,
+          groupId: row.groupId,
+          groupName: row.group.name,
+          action: 'LOAN_APPROVED_BY_ADMIN',
+          actorUserId: row.groupAdminApprovedById ?? null,
+          actorName: row.groupAdminApprovedBy?.fullName ?? 'Group admin',
+          targetUserId: row.userId,
+          targetName: row.user.fullName,
+          amount: row.requestedAmount.toNumber(),
+          currency: 'RWF',
+          reason: null,
+          at: row.groupAdminApprovedAt.toISOString(),
+        });
+      }
+      if (row.treasurerApprovedAt) {
+        loanLogs.push({
+          id: `${row.id}:tr`,
+          groupId: row.groupId,
+          groupName: row.group.name,
+          action: 'LOAN_APPROVED_BY_TREASURER',
+          actorUserId: row.treasurerApprovedById ?? null,
+          actorName: row.treasurerApprovedBy?.fullName ?? 'Treasurer',
+          targetUserId: row.userId,
+          targetName: row.user.fullName,
+          amount: row.requestedAmount.toNumber(),
+          currency: 'RWF',
+          reason: null,
+          at: row.treasurerApprovedAt.toISOString(),
+        });
+      }
+      if (row.rejectedAt) {
+        loanLogs.push({
+          id: `${row.id}:rj`,
+          groupId: row.groupId,
+          groupName: row.group.name,
+          action: 'LOAN_REJECTED',
+          actorUserId: row.rejectedByUserId ?? null,
+          actorName: row.rejectedBy?.fullName ?? 'Reviewer',
+          targetUserId: row.userId,
+          targetName: row.user.fullName,
+          amount: row.requestedAmount.toNumber(),
+          currency: 'RWF',
+          reason: row.rejectionReason ?? null,
+          at: row.rejectedAt.toISOString(),
+        });
+      }
+    }
+
+    const manualLogs: GroupAuditLogRow[] = manualRows.map((row) => ({
+      id: row.id,
+      groupId: row.groupId,
+      groupName: row.group.name,
+      action:
+        row.status === 'CONFIRMED'
+          ? 'MANUAL_PAYMENT_CONFIRMED'
+          : 'MANUAL_PAYMENT_REJECTED',
+      actorUserId: row.reviewedByUserId ?? null,
+      actorName: row.reviewedBy?.fullName ?? 'Reviewer',
+      targetUserId: row.userId,
+      targetName: row.user.fullName,
+      amount: row.amount.toNumber(),
+      currency: row.currency,
+      reason: row.rejectionReason ?? null,
+      at: (row.reviewedAt ?? row.createdAt).toISOString(),
+    }));
+
+    return [...loanLogs, ...manualLogs]
+      .sort((a, b) => +new Date(b.at) - +new Date(a.at))
+      .slice(0, limit);
+  }
+
   async findOneForUser(
     groupId: string,
     userId: string,
@@ -520,9 +686,7 @@ export class GroupsService {
 
     const memberCount = await this.countActiveMembers(groupId);
     if (memberCount >= group.minMembers) {
-      throw new BadRequestException(
-        'This group has reached its member limit.',
-      );
+      throw new BadRequestException('This group has reached its member limit.');
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -772,7 +936,9 @@ export class GroupsService {
     data: { name?: string; description?: string | null },
   ): Promise<GroupApiRow & { memberCount: number }> {
     if (data.name === undefined && data.description === undefined) {
-      throw new BadRequestException('Provide at least name or description to update.');
+      throw new BadRequestException(
+        'Provide at least name or description to update.',
+      );
     }
     await this.assertGroupAdmin(actorUserId, groupId);
     const group = await this.prisma.group.findUnique({
@@ -786,7 +952,9 @@ export class GroupsService {
       where: { id: groupId },
       data: {
         ...(data.name !== undefined ? { name: data.name } : {}),
-        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.description !== undefined
+          ? { description: data.description }
+          : {}),
       },
       select: groupSelect,
     });
@@ -796,7 +964,9 @@ export class GroupsService {
 
   async deleteGroup(actorUserId: string, groupId: string): Promise<void> {
     await this.assertGroupAdmin(actorUserId, groupId);
-    const group = await this.prisma.group.findUnique({ where: { id: groupId } });
+    const group = await this.prisma.group.findUnique({
+      where: { id: groupId },
+    });
     if (!group) {
       throw new NotFoundException(`Group ${groupId} was not found.`);
     }
@@ -812,8 +982,7 @@ export class GroupsService {
       },
       include: { role: true },
     });
-    const superAdmin =
-      !membership && (await this.isPlatformSuperAdmin(userId));
+    const superAdmin = !membership && (await this.isPlatformSuperAdmin(userId));
 
     if (!membership && !superAdmin) {
       throw new ForbiddenException('You do not have access to this group.');

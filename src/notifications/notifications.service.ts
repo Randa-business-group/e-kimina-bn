@@ -418,6 +418,39 @@ export class NotificationsService {
     });
   }
 
+  async notifyContributionDueReminder(p: {
+    userId: string;
+    contributionId: string;
+    groupId: string;
+    groupName: string;
+    amount: string;
+    currency: string;
+    dueDateIso: string;
+    daysUntilDue: number;
+    reminderDateIso: string;
+  }) {
+    const title =
+      p.daysUntilDue === 1
+        ? 'Contribution due tomorrow'
+        : `Contribution due in ${p.daysUntilDue} days`;
+    await this.createOne(p.userId, {
+      groupId: p.groupId,
+      type: NotificationType.CONTRIBUTION_DUE_REMINDER,
+      audience: NotificationAudience.MEMBER,
+      title,
+      body: `Your contribution of ${p.amount} ${p.currency} in ${p.groupName} is due on ${p.dueDateIso.slice(0, 10)}.`,
+      metadata: {
+        contributionId: p.contributionId,
+        groupName: p.groupName,
+        amount: p.amount,
+        currency: p.currency,
+        dueDateIso: p.dueDateIso,
+        daysUntilDue: p.daysUntilDue,
+        reminderDateIso: p.reminderDateIso,
+      },
+    });
+  }
+
   /** Member: added to a group (admin invited an existing user). */
   async notifyUserAddedToGroup(p: {
     userId: string;

@@ -5,6 +5,7 @@ import {
   IsInt,
   IsNumber,
   IsOptional,
+  ValidateIf,
   Max,
   Min,
 } from 'class-validator';
@@ -31,7 +32,7 @@ export class UpsertLoanConfigDto {
   @ApiPropertyOptional({
     example: 2.5,
     description:
-      'Max loan as multiple of contribution; omit when not limiting (nullable in DB).',
+      'Deprecated legacy field; ignored when exceedContributionAmount is set.',
   })
   @IsOptional()
   @Type(() => Number)
@@ -39,6 +40,17 @@ export class UpsertLoanConfigDto {
   @Min(0.01)
   @Max(999.99)
   maxLoanMultiplier?: number;
+
+  @ApiPropertyOptional({
+    example: 10000,
+    description:
+      'Fixed amount added on top of member contribution when exceeding is enabled.',
+  })
+  @ValidateIf((o) => o.allowExceedContribution === true)
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.01)
+  exceedContributionAmount?: number;
 
   @ApiProperty({ example: true })
   @IsBoolean()
